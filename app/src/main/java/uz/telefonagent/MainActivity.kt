@@ -46,7 +46,7 @@ class MainActivity : Activity() {
         val startBtn = Button(this).apply {
             text = "2. Vazifani boshlash"
             setOnClickListener {
-                val key = keyField.text.toString().trim()
+                val key = keyField.text.toString().filterNot { it.isWhitespace() }.trim('"', '\'')
                 val task = taskField.text.toString().trim()
                 val svc = AgentService.instance
                 when {

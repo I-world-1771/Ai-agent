@@ -78,7 +78,8 @@ class AgentService : AccessibilityService() {
     }
 
     private fun runAgent(task: String, apiKey: String) {
-        val backend: Backend = if (apiKey.startsWith("AIza")) GeminiBackend(apiKey) else ClaudeBackend(apiKey)
+        val key = apiKey.trim().trim('"', '\'', ' ')
+        val backend: Backend = if (key.startsWith("sk-ant")) ClaudeBackend(key) else GeminiBackend(key)
         normalized = backend.normalized
         performGlobalAction(GLOBAL_ACTION_HOME)
         Thread.sleep(1200)
