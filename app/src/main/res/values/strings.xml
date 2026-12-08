@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Telefon Agent</string>
+    <string name="service_desc">AI agent ekranni ko\'radi va siz aytgan vazifani bajarish uchun bosadi, suradi va matn yozadi.</string>
+</resources>

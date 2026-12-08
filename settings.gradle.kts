@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "TelefonAgent"
-include(':app')
+include(":app")

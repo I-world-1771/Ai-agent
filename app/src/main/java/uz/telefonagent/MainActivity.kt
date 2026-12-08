@@ -1,73 +1,78 @@
 package uz.telefonagent
 
-import android.app.AlertDialog
-import android.content.Context
+import android.app.Activity
 import android.content.Intent
-import android.graphics.Color
 import android.os.Bundle
 import android.provider.Settings
+import android.text.InputType
 import android.view.Gravity
-import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
+import android.widget.Toast
 
-class MainActivity : AppCompatActivity() {
-    private val prefs get() = getSharedPreferences("telefon_agent", Context.MODE_PRIVATE)
+class MainActivity : Activity() {
+
+    private lateinit var info: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences("agent", MODE_PRIVATE)
+        val pad = (16 * resources.displayMetrics.density).toInt()
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(48, 48, 48, 48)
+        val title = TextView(this).apply { text = "Telefon Agent"; textSize = 24f }
+        info = TextView(this).apply { textSize = 14f; setPadding(0, pad / 2, 0, pad / 2) }
+
+        val keyField = EditText(this).apply {
+            hint = "Anthropic API kalit (sk-ant-...)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setText(prefs.getString("key", ""))
         }
-
-        val status = TextView(this).apply { text = "Accessibility xizmatini yoqing" }
-        val key = EditText(this).apply {
-            hint = "Anthropic API kalit"
-            setText(prefs.getString("api_key", ""))
+        val taskField = EditText(this).apply {
+            hint = "Vazifa: masalan, Chrome'da ob-havoni och"
+            minLines = 3; gravity = Gravity.TOP
         }
-        val task = EditText(this).apply {
-            hint = "Masalan: Chrome'da ob-havoni och"
-            minHeight = 180
+        val accBtn = Button(this).apply {
+            text = "1. Maxsus imkoniyatlarni yoqish"
+            setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         }
-        val start = Button(this).apply { text = "Boshlash" }
-
-        start.setOnClickListener {
-            prefs.edit()
-                .putString("api_key", key.text.toString().trim())
-                .putString("task", task.text.toString().trim())
-                .apply()
-
-            if (!isAccessibilityEnabled()) {
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Ruxsat kerak")
-                    .setMessage("Sozlamalar > Maxsus imkoniyatlar > Telefon Agent ni yoqing")
-                    .setPositiveButton("Ochish") { _, _ ->
-                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        val startBtn = Button(this).apply {
+            text = "2. Vazifani boshlash"
+            setOnClickListener {
+                val key = keyField.text.toString().trim()
+                val task = taskField.text.toString().trim()
+                val svc = AgentService.instance
+                when {
+                    key.isEmpty() -> toast("API kalitni kiriting")
+                    task.isEmpty() -> toast("Vazifani yozing")
+                    svc == null -> toast("Avval 1-tugma orqali \"Telefon Agent\" xizmatini yoqing")
+                    svc.isRunning() -> toast("Agent allaqachon ishlayapti")
+                    else -> {
+                        prefs.edit().putString("key", key).apply()
+                        svc.startTask(task, key)
+                        moveTaskToBack(true)
                     }
-                    .setNegativeButton("Bekor qilish", null)
-                    .show()
-            } else if (key.text.isBlank() || task.text.isBlank()) {
-                status.text = "API kalit va vazifa kiriting"
-            } else {
-                status.text = "Agent ishga tushmoqda..."
-                AgentService.start(this@MainActivity, task.text.toString())
+                }
             }
         }
 
-        root.addView(status)
-        root.addView(key)
-        root.addView(task)
-        root.addView(start)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad * 2, pad, pad)
+            addView(title); addView(info); addView(keyField); addView(taskField)
+            addView(accBtn); addView(startBtn)
+        }
         setContentView(root)
     }
 
-    private fun isAccessibilityEnabled(): Boolean {
-        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
-        return enabled.contains("$packageName/.AgentService")
+    override fun onResume() {
+        super.onResume()
+        info.text = if (AgentService.instance != null)
+            "Xizmat yoqilgan. Vazifa yozib, boshlashingiz mumkin. To'xtatish: ekrandagi STOP tugmasi."
+        else
+            "Xizmat o'chiq. 1-tugma bilan Sozlamalar > Maxsus imkoniyatlar > Telefon Agent ni yoqing."
     }
+
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 }
