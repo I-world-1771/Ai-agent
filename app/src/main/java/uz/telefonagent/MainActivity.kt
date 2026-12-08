@@ -25,13 +25,19 @@ class MainActivity : Activity() {
         info = TextView(this).apply { textSize = 14f; setPadding(0, pad / 2, 0, pad / 2) }
 
         val keyField = EditText(this).apply {
-            hint = "Anthropic API kalit (sk-ant-...)"
+            hint = "API kalit: Gemini (AIza...) yoki Claude (sk-ant-...)"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setText(prefs.getString("key", ""))
         }
         val taskField = EditText(this).apply {
             hint = "Vazifa: masalan, Chrome'da ob-havoni och"
             minLines = 3; gravity = Gravity.TOP
+        }
+        val keyBtn = Button(this).apply {
+            text = "Bepul Gemini kalit olish"
+            setOnClickListener {
+                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://aistudio.google.com/app/apikey")))
+            }
         }
         val accBtn = Button(this).apply {
             text = "1. Maxsus imkoniyatlarni yoqish"
@@ -60,7 +66,7 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad * 2, pad, pad)
-            addView(title); addView(info); addView(keyField); addView(taskField)
+            addView(title); addView(info); addView(keyField); addView(keyBtn); addView(taskField)
             addView(accBtn); addView(startBtn)
         }
         setContentView(root)

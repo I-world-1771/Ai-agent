@@ -5,8 +5,8 @@ Android telefonni o'zi boshqaradigan AI agent. Vazifani oddiy matn bilan yozasiz
 ## Qanday ishlaydi
 
 1. Android **Accessibility Service** ekran skrinshotini oladi.
-2. Skrinshot va vazifa **Claude API** (Anthropic) ga yuboriladi.
-3. Claude keyingi amalni tanlaydi: bosish, surish, matn yozish, ilova ochish, tugma bosish.
+2. Skrinshot, ekran elementlari ro'yxati va vazifa AI modelga yuboriladi: **Gemini** (bepul) yoki **Claude** (pullik).
+3. Model keyingi amalni tanlaydi: bosish, surish, matn yozish, ilova ochish, tugma bosish.
 4. Xizmat amalni bajaradi va yangi skrinshot bilan sikl vazifa tugaguncha takrorlanadi.
 
 ## Texnologiyalar
@@ -22,7 +22,7 @@ Android telefonni o'zi boshqaradigan AI agent. Vazifani oddiy matn bilan yozasiz
 app/src/main/java/uz/telefonagent/
   MainActivity.kt    API kalit va vazifa kiritish ekrani
   AgentService.kt    agent sikli, gesturalar, skrinshot, STOP paneli, ruxsat so'rash
-  ClaudeClient.kt    Claude API so'rovlari
+  Llm.kt             Gemini va Claude API bilan ishlash
   Prompts.kt         tizim ko'rsatmasi va agent amallari ro'yxati
 .github/workflows/build.yml   GitHub Actions orqali APK yig'ish
 ```
@@ -39,7 +39,7 @@ Yoki Android Studio'da loyihani oching va Build APK(s) qiling.
 
 1. Ilovani oching va Sozlamalar > Maxsus imkoniyatlar (Accessibility) da **Telefon Agent** ni yoqing.
    Android 13+ da kerak bo'lsa: Ilova sozlamalari > uch nuqta > "Cheklangan sozlamalarga ruxsat berish".
-2. [Anthropic API kalit](https://console.anthropic.com) ni kiriting.
+2. API kalitni kiriting: bepul [Gemini kalit](https://aistudio.google.com/app/apikey) (`AIza...`) yoki pullik [Anthropic kalit](https://console.anthropic.com) (`sk-ant-...`). Ilova kalit turini o'zi aniqlaydi.
 3. Vazifani yozing va **Boshlash** ni bosing. Ekran tepasida holat paneli va **STOP** tugmasi chiqadi.
 
 ## Xavfsizlik

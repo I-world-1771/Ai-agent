@@ -33,7 +33,6 @@ class AgentService : AccessibilityService() {
         var instance: AgentService? = null
         const val MAX_STEPS = 40
         const val MAX_SIDE = 1280
-        const val KEEP_IMAGES = 2
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -79,61 +78,77 @@ class AgentService : AccessibilityService() {
     }
 
     private fun runAgent(task: String, apiKey: String) {
+        val backend: Backend = if (apiKey.startsWith("AIza")) GeminiBackend(apiKey) else ClaudeBackend(apiKey)
+        normalized = backend.normalized
         performGlobalAction(GLOBAL_ACTION_HOME)
         Thread.sleep(1200)
-
-        val messages = JSONArray()
-        messages.put(
-            JSONObject().put("role", "user").put(
-                "content",
-                JSONArray()
-                    .put(textBlock("Vazifa: $task\n\nMana telefonning hozirgi ekrani:"))
-                    .put(imageBlock(screenshotB64()))
-            )
-        )
+        backend.begin(task, observe("Boshlanish"))
 
         for (step in 1..MAX_STEPS) {
             if (stopRequested) { status("To'xtatildi"); return }
             status("Qadam $step: o'ylayapti...")
-            val resp = ClaudeClient.call(apiKey, SYSTEM_PROMPT, TOOLS, messages)
-            val content = resp.getJSONArray("content")
-            messages.put(JSONObject().put("role", "assistant").put("content", content))
+            val calls = backend.next { status(it) }
+            if (calls.isEmpty()) { status("Agent to'xtadi"); return }
 
-            val results = JSONArray()
-            var hasCall = false
-            for (i in 0 until content.length()) {
-                val b = content.getJSONObject(i)
-                if (b.getString("type") != "tool_use") continue
-                hasCall = true
-                val id = b.getString("id")
-                val name = b.getString("name")
-                val input = b.getJSONObject("input")
-
-                when (name) {
-                    "done" -> {
-                        status("Tayyor: ${input.optString("summary")}")
-                        return
-                    }
+            val results = mutableListOf<Pair<Call, Obs>>()
+            for (c in calls) {
+                when (c.name) {
+                    "done" -> { status("Tayyor: ${c.args.optString("summary")}"); return }
                     "ask_user" -> {
-                        val yes = askUser(input.optString("question"))
-                        results.put(toolResult(id, JSONArray().put(textBlock(
-                            if (yes) "Foydalanuvchi: Ha, ruxsat berildi." else "Foydalanuvchi: Yo'q, bajarma."
-                        ))))
+                        val yes = askUser(c.args.optString("question"))
+                        results.add(c to Obs(if (yes) "Foydalanuvchi: Ha, ruxsat berildi." else "Foydalanuvchi: Yo'q, bajarma."))
                     }
                     else -> {
                         if (stopRequested) { status("To'xtatildi"); return }
-                        status("Qadam $step: $name")
-                        val out = try { exec(name, input) } catch (e: Exception) { "Xato: ${e.message}" }
-                        Thread.sleep(1300)
-                        results.put(toolResult(id, JSONArray().put(textBlock(out)).put(imageBlock(screenshotB64()))))
+                        status("Qadam $step: ${c.name}")
+                        val out = try { exec(c.name, c.args) } catch (e: Exception) { "Xato: ${e.message}" }
+                        results.add(c to Obs(out))
                     }
                 }
             }
-            if (!hasCall) { status("Agent to'xtadi"); return }
-            messages.put(JSONObject().put("role", "user").put("content", results))
-            pruneImages(messages)
+            // Oxirgi amaldan keyin ekranni bir marta kuzatamiz
+            val lastIdx = results.indexOfLast { it.first.name != "ask_user" }
+            val i = if (lastIdx >= 0) lastIdx else results.size - 1
+            Thread.sleep(1300)
+            val o = observe(results[i].second.text)
+            results[i] = results[i].first to o
+            backend.results(results)
         }
         status("$MAX_STEPS qadamdan keyin to'xtadi")
+    }
+
+    private fun observe(text: String): Obs {
+        val img = screenshotB64()
+        val ui = try { uiList() } catch (_: Exception) { null }
+        return Obs(text, img, ui)
+    }
+
+    /** Ekrandagi ko'rinadigan elementlar: matni, turi va markaz koordinatasi (model koordinatasida). */
+    private fun uiList(): String? {
+        val root = rootInActiveWindow ?: return null
+        val lines = mutableListOf<String>()
+        val r = android.graphics.Rect()
+        fun walk(n: AccessibilityNodeInfo?, depth: Int) {
+            if (n == null || depth > 40 || lines.size >= 80) return
+            if (n.isVisibleToUser) {
+                val label = (n.text ?: n.contentDescription ?: n.hintText)?.toString()?.trim()?.replace("\n", " ")
+                val kind = when {
+                    n.isEditable -> "maydon"
+                    n.isClickable -> "tugma"
+                    else -> null
+                }
+                if (!label.isNullOrEmpty() || kind != null) {
+                    n.getBoundsInScreen(r)
+                    if (r.width() > 0 && r.height() > 0) {
+                        val (x, y) = toModel(r.centerX(), r.centerY())
+                        lines.add("${kind ?: "matn"} \"${(label ?: "").take(60)}\" ($x, $y)")
+                    }
+                }
+            }
+            for (i in 0 until n.childCount) walk(n.getChild(i), depth + 1)
+        }
+        walk(root, 0)
+        return if (lines.isEmpty()) null else lines.joinToString("\n")
     }
 
     // ---------- Amallar ----------
@@ -153,12 +168,21 @@ class AgentService : AccessibilityService() {
         }
     }
 
-    private fun real(v: Int): Float = (v / scale).toFloat()
+    @Volatile private var normalized = false
+    private var realW = 1
+    private var realH = 1
+
+    private fun realX(v: Int): Float = if (normalized) v * realW / 1000f else (v / scale).toFloat()
+    private fun realY(v: Int): Float = if (normalized) v * realH / 1000f else (v / scale).toFloat()
+
+    private fun toModel(x: Int, y: Int): Pair<Int, Int> =
+        if (normalized) Pair(x * 1000 / realW, y * 1000 / realH)
+        else Pair((x * scale).toInt(), (y * scale).toInt())
 
     private fun gesture(x1: Int, y1: Int, x2: Int, y2: Int, dur: Long) {
         val p = Path().apply {
-            moveTo(real(x1), real(y1))
-            if (x1 != x2 || y1 != y2) lineTo(real(x2), real(y2))
+            moveTo(realX(x1), realY(y1))
+            if (x1 != x2 || y1 != y2) lineTo(realX(x2), realY(y2))
         }
         val g = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(p, 0, dur))
@@ -237,6 +261,7 @@ class AgentService : AccessibilityService() {
         })
         latch.await(10, TimeUnit.SECONDS)
         val src = bmp ?: throw RuntimeException("Skrinshot olib bo'lmadi")
+        realW = src.width; realH = src.height
         val k = minOf(1.0, MAX_SIDE.toDouble() / maxOf(src.width, src.height))
         scale = k
         val out = if (k < 1.0)
@@ -245,49 +270,6 @@ class AgentService : AccessibilityService() {
         val bos = ByteArrayOutputStream()
         out.compress(Bitmap.CompressFormat.JPEG, 70, bos)
         return Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
-    }
-
-    // ---------- JSON yordamchilari ----------
-
-    private fun textBlock(t: String) = JSONObject().put("type", "text").put("text", t)
-
-    private fun imageBlock(b64: String) = JSONObject().put("type", "image").put(
-        "source", JSONObject().put("type", "base64").put("media_type", "image/jpeg").put("data", b64)
-    )
-
-    private fun toolResult(id: String, content: JSONArray) =
-        JSONObject().put("type", "tool_result").put("tool_use_id", id).put("content", content)
-
-    private fun pruneImages(messages: JSONArray) {
-        var seen = 0
-        for (i in messages.length() - 1 downTo 0) {
-            val m = messages.getJSONObject(i)
-            if (m.getString("role") != "user") continue
-            val c = m.optJSONArray("content") ?: continue
-            for (j in 0 until c.length()) {
-                val b = c.getJSONObject(j)
-                when (b.getString("type")) {
-                    "image" -> { seen++; if (seen > KEEP_IMAGES) c.put(j, textBlock("[eski skrinshot olib tashlandi]")) }
-                    "tool_result" -> {
-                        val inner = b.optJSONArray("content") ?: continue
-                        var has = false
-                        for (k in 0 until inner.length()) if (inner.getJSONObject(k).getString("type") == "image") has = true
-                        if (has) {
-                            seen++
-                            if (seen > KEEP_IMAGES) {
-                                val n = JSONArray()
-                                for (k in 0 until inner.length()) {
-                                    val x = inner.getJSONObject(k)
-                                    if (x.getString("type") != "image") n.put(x)
-                                }
-                                n.put(textBlock("[eski skrinshot olib tashlandi]"))
-                                b.put("content", n)
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 
     // ---------- Ekrandagi panel (STOP) va ruxsat so'rash ----------
