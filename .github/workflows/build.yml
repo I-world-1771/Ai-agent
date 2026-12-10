@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Kodni olish
-        run: git clone --depth 1 https://github.com/${{ github.repository }}.git .
+        run: git clone --depth 1 --branch ${{ github.ref_name }} https://github.com/${{ github.repository }}.git .
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

@@ -42,6 +42,14 @@ Yoki Android Studio'da loyihani oching va Build APK(s) qiling.
 2. API kalitni kiriting: bepul [Gemini kalit](https://aistudio.google.com/app/apikey) (`AIza...`) yoki pullik [Anthropic kalit](https://console.anthropic.com) (`sk-ant-...`). Ilova kalit turini o'zi aniqlaydi.
 3. Vazifani yozing va **Boshlash** ni bosing. Ekran tepasida holat paneli va **STOP** tugmasi chiqadi.
 
+## O'yin rejimi
+
+Asosiy ekrandagi **O'yin rejimi** belgisini yoqing, o'yinni oching va vazifa yozing (masalan, "Shu o'yinni o'ynab 1000 ball ol"). Agent bosh ekranga qaytmaydi, ochiq o'yin ustida ishlaydi (300 qadamgacha).
+
+Qo'shimcha vositalar: `tap_repeat` (clicker o'yinlar uchun tez bosish), `tap_color` (rangi bo'yicha nishonni topib bosish), `hold`, tez `swipe`.
+
+Cheklov: model har qadamda 5-10 soniya o'ylaydi, shuning uchun navbatma-navbat, jumboq, match-3, clicker, viktorina kabi sekin o'yinlar yaxshi ishlaydi. Flappy Bird kabi tez refleks o'yinlarini o'ynay olmaydi. Onlayn musobaqali o'yinlarda avtomatik o'ynash qoidalarni buzishi va akkaunt bloklanishiga olib kelishi mumkin.
+
 ## Xavfsizlik
 
 - Pul to'lash, xabar yuborish, o'chirish kabi amallardan oldin agent Ha/Yo'q deb so'raydi.

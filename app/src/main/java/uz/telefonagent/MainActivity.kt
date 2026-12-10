@@ -7,6 +7,7 @@ import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -30,8 +31,12 @@ class MainActivity : Activity() {
             setText(prefs.getString("key", ""))
         }
         val taskField = EditText(this).apply {
-            hint = "Vazifa: masalan, Chrome'da ob-havoni och"
+            hint = "Vazifa: masalan, Chrome'da ob-havoni och. O'yin rejimida: Bu o'yinni o'ynab 1000 ball ol"
             minLines = 3; gravity = Gravity.TOP
+        }
+        val gameBox = CheckBox(this).apply {
+            text = "O'yin rejimi (AI o'yin o'ynaydi)"
+            isChecked = prefs.getBoolean("game", false)
         }
         val keyBtn = Button(this).apply {
             text = "Bepul Gemini kalit olish"
@@ -55,8 +60,8 @@ class MainActivity : Activity() {
                     svc == null -> toast("Avval 1-tugma orqali \"Telefon Agent\" xizmatini yoqing")
                     svc.isRunning() -> toast("Agent allaqachon ishlayapti")
                     else -> {
-                        prefs.edit().putString("key", key).apply()
-                        svc.startTask(task, key)
+                        prefs.edit().putString("key", key).putBoolean("game", gameBox.isChecked).apply()
+                        svc.startTask(task, key, gameBox.isChecked)
                         moveTaskToBack(true)
                     }
                 }
@@ -66,7 +71,7 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad * 2, pad, pad)
-            addView(title); addView(info); addView(keyField); addView(keyBtn); addView(taskField)
+            addView(title); addView(info); addView(keyField); addView(keyBtn); addView(taskField); addView(gameBox)
             addView(accBtn); addView(startBtn)
         }
         setContentView(root)

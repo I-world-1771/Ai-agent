@@ -32,6 +32,7 @@ class AgentService : AccessibilityService() {
         @Volatile
         var instance: AgentService? = null
         const val MAX_STEPS = 40
+        const val MAX_STEPS_GAME = 300
         const val MAX_SIDE = 1280
     }
 
@@ -60,14 +61,14 @@ class AgentService : AccessibilityService() {
 
     fun isRunning() = running
 
-    fun startTask(task: String, apiKey: String) {
+    fun startTask(task: String, apiKey: String, game: Boolean = false) {
         if (running) return
         running = true
         stopRequested = false
         showBar()
         Thread {
             try {
-                runAgent(task, apiKey)
+                runAgent(task, apiKey, game)
             } catch (e: Exception) {
                 status("Xato: ${e.message}")
             } finally {
@@ -77,15 +78,17 @@ class AgentService : AccessibilityService() {
         }.start()
     }
 
-    private fun runAgent(task: String, apiKey: String) {
+    private fun runAgent(task: String, apiKey: String, game: Boolean) {
+        val maxSteps = if (game) MAX_STEPS_GAME else MAX_STEPS
         val key = apiKey.trim().trim('"', '\'', ' ')
-        val backend: Backend = if (key.startsWith("sk-ant")) ClaudeBackend(key) else GeminiBackend(key)
+        val backend: Backend = if (key.startsWith("sk-ant")) ClaudeBackend(key, game) else GeminiBackend(key, game)
         normalized = backend.normalized
-        performGlobalAction(GLOBAL_ACTION_HOME)
-        Thread.sleep(1200)
+        // O'yin rejimida bosh ekranga qaytmaymiz: foydalanuvchi ochgan o'yin ustida ishlaymiz
+        if (!game) performGlobalAction(GLOBAL_ACTION_HOME)
+        Thread.sleep(if (game) 1500 else 1200)
         backend.begin(task, observe("Boshlanish"))
 
-        for (step in 1..MAX_STEPS) {
+        for (step in 1..maxSteps) {
             if (stopRequested) { status("To'xtatildi"); return }
             status("Qadam $step: o'ylayapti...")
             val calls = backend.next { status(it) }
@@ -110,12 +113,12 @@ class AgentService : AccessibilityService() {
             // Oxirgi amaldan keyin ekranni bir marta kuzatamiz
             val lastIdx = results.indexOfLast { it.first.name != "ask_user" }
             val i = if (lastIdx >= 0) lastIdx else results.size - 1
-            Thread.sleep(1300)
+            Thread.sleep(if (game) 500 else 1300)
             val o = observe(results[i].second.text)
             results[i] = results[i].first to o
             backend.results(results)
         }
-        status("$MAX_STEPS qadamdan keyin to'xtadi")
+        status("$maxSteps qadamdan keyin to'xtadi")
     }
 
     private fun observe(text: String): Obs {
@@ -158,7 +161,16 @@ class AgentService : AccessibilityService() {
         return when (name) {
             "tap" -> { gesture(a.getInt("x"), a.getInt("y"), a.getInt("x"), a.getInt("y"), 60); "Bajarildi." }
             "long_press" -> { gesture(a.getInt("x"), a.getInt("y"), a.getInt("x"), a.getInt("y"), 900); "Bajarildi." }
-            "swipe" -> { gesture(a.getInt("x1"), a.getInt("y1"), a.getInt("x2"), a.getInt("y2"), 350); "Bajarildi." }
+            "swipe" -> {
+                val d = a.optLong("duration_ms", 350).coerceIn(60, 3000)
+                gesture(a.getInt("x1"), a.getInt("y1"), a.getInt("x2"), a.getInt("y2"), d); "Bajarildi."
+            }
+            "tap_repeat" -> tapRepeat(a.getInt("x"), a.getInt("y"), a.getInt("times"), a.optLong("interval_ms", 120))
+            "hold" -> {
+                val ms = (a.getDouble("seconds").coerceIn(0.2, 10.0) * 1000).toLong()
+                gesture(a.getInt("x"), a.getInt("y"), a.getInt("x"), a.getInt("y"), ms); "Bajarildi."
+            }
+            "tap_color" -> tapColor(a)
             "type_text" -> typeText(a.getString("text"))
             "key" -> pressKey(a.getString("name"))
             "open_app" -> openApp(a.getString("name"))
@@ -248,20 +260,30 @@ class AgentService : AccessibilityService() {
 
     // ---------- Skrinshot ----------
 
+    private fun captureBitmap(): Bitmap {
+        var lastErr = 0
+        for (attempt in 1..4) {
+            var bmp: Bitmap? = null
+            val latch = CountDownLatch(1)
+            takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+                override fun onSuccess(r: ScreenshotResult) {
+                    val hb = r.hardwareBuffer
+                    bmp = Bitmap.wrapHardwareBuffer(hb, r.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false)
+                    hb.close()
+                    latch.countDown()
+                }
+                override fun onFailure(errorCode: Int) { lastErr = errorCode; latch.countDown() }
+            })
+            latch.await(10, TimeUnit.SECONDS)
+            bmp?.let { return it }
+            // Skrinshotlar orasidagi minimal interval: biroz kutib qayta urinamiz
+            Thread.sleep(500L * attempt)
+        }
+        throw RuntimeException("Skrinshot olib bo'lmadi (kod $lastErr)")
+    }
+
     private fun screenshotB64(): String {
-        var bmp: Bitmap? = null
-        val latch = CountDownLatch(1)
-        takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
-            override fun onSuccess(r: ScreenshotResult) {
-                val hb = r.hardwareBuffer
-                bmp = Bitmap.wrapHardwareBuffer(hb, r.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false)
-                hb.close()
-                latch.countDown()
-            }
-            override fun onFailure(errorCode: Int) { latch.countDown() }
-        })
-        latch.await(10, TimeUnit.SECONDS)
-        val src = bmp ?: throw RuntimeException("Skrinshot olib bo'lmadi")
+        val src = captureBitmap()
         realW = src.width; realH = src.height
         val k = minOf(1.0, MAX_SIDE.toDouble() / maxOf(src.width, src.height))
         scale = k
@@ -271,6 +293,85 @@ class AgentService : AccessibilityService() {
         val bos = ByteArrayOutputStream()
         out.compress(Bitmap.CompressFormat.JPEG, 70, bos)
         return Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
+    }
+
+    // ---------- O'yin vositalari ----------
+
+    private fun tapRepeat(x: Int, y: Int, times: Int, intervalMs: Long): String {
+        val n = times.coerceIn(1, 300)
+        val gap = intervalMs.coerceIn(40, 2000)
+        var done = 0
+        for (i in 1..n) {
+            if (stopRequested) break
+            gesture(x, y, x, y, 30)
+            done++
+            Thread.sleep(gap)
+        }
+        return "$done marta bosildi."
+    }
+
+    /** Rang berilgan namunaga mos keladimi (nomli ranglar HSV bo'yicha, #RRGGBB masofa bo'yicha). */
+    private fun colorMatcher(spec: String): ((Int) -> Boolean)? {
+        val s = spec.trim().lowercase()
+        if (s.startsWith("#") && s.length == 7) {
+            val t = try { Color.parseColor(s) } catch (_: Exception) { return null }
+            val tr = Color.red(t); val tg = Color.green(t); val tb = Color.blue(t)
+            return { p: Int ->
+                val dr = Color.red(p) - tr; val dg = Color.green(p) - tg; val db = Color.blue(p) - tb
+                dr * dr + dg * dg + db * db < 70 * 70
+            }
+        }
+        val hsv = FloatArray(3)
+        fun hue(lo: Float, hi: Float): (Int) -> Boolean = { p ->
+            Color.colorToHSV(p, hsv)
+            hsv[1] > 0.5f && hsv[2] > 0.4f && (if (lo <= hi) hsv[0] in lo..hi else hsv[0] >= lo || hsv[0] <= hi)
+        }
+        return when (s) {
+            "red", "qizil" -> hue(345f, 12f)
+            "orange", "to'q sariq" -> hue(13f, 38f)
+            "yellow", "sariq" -> hue(45f, 68f)
+            "green", "yashil" -> hue(75f, 160f)
+            "blue", "ko'k" -> hue(195f, 255f)
+            "purple", "binafsha" -> hue(262f, 320f)
+            "white", "oq" -> ({ p: Int -> Color.red(p) > 235 && Color.green(p) > 235 && Color.blue(p) > 235 })
+            "black", "qora" -> ({ p: Int -> Color.red(p) < 30 && Color.green(p) < 30 && Color.blue(p) < 30 })
+            else -> null
+        }
+    }
+
+    private fun tapColor(a: JSONObject): String {
+        val match = colorMatcher(a.getString("color")) ?: return "Noma'lum rang: ${a.getString("color")}"
+        val bmp = captureBitmap()
+        realW = bmp.width; realH = bmp.height
+        // Hudud model koordinatasida beriladi; haqiqiy piksellarga o'tkazamiz
+        val hasRegion = a.has("x1") && a.has("y1") && a.has("x2") && a.has("y2")
+        val rx1 = if (hasRegion) realX(a.getInt("x1")).toInt().coerceIn(0, realW - 1) else 0
+        val ry1 = if (hasRegion) realY(a.getInt("y1")).toInt().coerceIn(0, realH - 1) else 0
+        val rx2 = if (hasRegion) realX(a.getInt("x2")).toInt().coerceIn(rx1 + 1, realW) else realW
+        val ry2 = if (hasRegion) realY(a.getInt("y2")).toInt().coerceIn(ry1 + 1, realH) else realH
+        val cell = 48
+        val cols = (rx2 - rx1) / cell + 1
+        val rows = (ry2 - ry1) / cell + 1
+        val cnt = IntArray(cols * rows); val sx = LongArray(cols * rows); val sy = LongArray(cols * rows)
+        var y = ry1
+        while (y < ry2) {
+            var x = rx1
+            while (x < rx2) {
+                if (match(bmp.getPixel(x, y))) {
+                    val i = ((y - ry1) / cell) * cols + (x - rx1) / cell
+                    cnt[i]++; sx[i] += x.toLong(); sy[i] += y.toLong()
+                }
+                x += 6
+            }
+            y += 6
+        }
+        var best = -1; var bc = 0
+        for (i in cnt.indices) if (cnt[i] > bc) { bc = cnt[i]; best = i }
+        if (best < 0 || bc < 4) return "Bu rangdagi nishon topilmadi."
+        val px = (sx[best] / bc).toInt(); val py = (sy[best] / bc).toInt()
+        val (mx, my) = toModel(px, py)
+        gesture(mx, my, mx, my, 50)
+        return "Topilib bosildi: ($mx, $my)."
     }
 
     // ---------- Ekrandagi panel (STOP) va ruxsat so'rash ----------

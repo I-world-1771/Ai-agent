@@ -43,7 +43,7 @@ interface Backend {
 
 // ---------------- Claude (Anthropic) ----------------
 
-class ClaudeBackend(private val key: String) : Backend {
+class ClaudeBackend(private val key: String, private val game: Boolean = false) : Backend {
     override val normalized = false
     private val messages = JSONArray()
     private val model = "claude-sonnet-5-5"
@@ -69,7 +69,7 @@ class ClaudeBackend(private val key: String) : Backend {
     override fun next(onStatus: (String) -> Unit): List<Call> {
         val body = JSONObject()
             .put("model", model).put("max_tokens", 1024)
-            .put("system", systemPrompt(false))
+            .put("system", systemPrompt(false, game))
             .put("tools", TOOLS)
             .put("messages", messages)
         var resp: JSONObject? = null
@@ -154,7 +154,7 @@ class ClaudeBackend(private val key: String) : Backend {
 
 // ---------------- Gemini (Google AI Studio, bepul daraja) ----------------
 
-class GeminiBackend(private val key: String) : Backend {
+class GeminiBackend(private val key: String, private val game: Boolean = false) : Backend {
     override val normalized = true
     private val contents = JSONArray()
     private val models = listOf("gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash")
@@ -204,7 +204,7 @@ class GeminiBackend(private val key: String) : Backend {
 
     override fun next(onStatus: (String) -> Unit): List<Call> {
         val body = JSONObject()
-            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(textPart(systemPrompt(true)))))
+            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(textPart(systemPrompt(true, game)))))
             .put("contents", contents)
             .put("tools", tools)
             .put("generationConfig", JSONObject().put("temperature", 0.2))
