@@ -50,6 +50,10 @@ Qo'shimcha vositalar: `tap_repeat` (clicker o'yinlar uchun tez bosish), `tap_col
 
 Cheklov: model har qadamda 5-10 soniya o'ylaydi, shuning uchun navbatma-navbat, jumboq, match-3, clicker, viktorina kabi sekin o'yinlar yaxshi ishlaydi. Flappy Bird kabi tez refleks o'yinlarini o'ynay olmaydi. Onlayn musobaqali o'yinlarda avtomatik o'ynash qoidalarni buzishi va akkaunt bloklanishiga olib kelishi mumkin.
 
+## O'yin Bot (offline)
+
+`oyinbot/` moduli: alohida, to'liq offline ilova (INTERNET ruxsati yo'q, AI model yo'q). Ekranni ko'rib, siz tanlagan nuqta yoki rang bo'yicha bosadi/suradi: avto-bosish, rang ovchisi, surish, rang trigeri. Tez clicker va reaksiya o'yinlari uchun; o'yinni "tushunmaydi".
+
 ## Xavfsizlik
 
 - Pul to'lash, xabar yuborish, o'chirish kabi amallardan oldin agent Ha/Yo'q deb so'raydi.
